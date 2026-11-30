@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'config.dart';
 
 void main() {
@@ -22,143 +25,486 @@ class SahyadriBankApp extends StatelessWidget {
           seedColor: const Color(0xFF091E3A),
           brightness: Brightness.light,
         ),
-        scaffoldBackgroundColor: const Color(0xFFF4F6F9),
+        scaffoldBackgroundColor: const Color(0xFFF3F6FA),
       ),
-      home: const BankHomeScreen(),
+      home: const BankerPortalRoot(),
     );
   }
 }
 
-class BankHomeScreen extends StatefulWidget {
-  const BankHomeScreen({super.key});
+// ==================== MASTER BANKING DIRECTORY METADATA ====================
+class BranchMeta {
+  final String branchId;
+  final String branchCode;
+  final String branchName;
+  final String city;
+  final String ifsc;
 
-  @override
-  State<BankHomeScreen> createState() => _BankHomeScreenState();
+  const BranchMeta({
+    required this.branchId,
+    required this.branchCode,
+    required this.branchName,
+    required this.city,
+    required this.ifsc,
+  });
 }
 
-class _BankHomeScreenState extends State<BankHomeScreen> {
-  bool _isDeveloperMode = false;
-  int _devTabIndex = 0;
-  int _selectedAccountIndex = 0;
-  bool _maskAccountNumber = true;
-  String _selectedTxnFilter = 'ALL';
-  int _governanceSegment = 0; // 0 = DQ Rules, 1 = Compliance Alerts
+const List<BranchMeta> kBranchDirectory = [
+  BranchMeta(
+    branchId: '1',
+    branchCode: 'PUN-01',
+    branchName: 'FC Road Flagship Branch',
+    city: 'Pune',
+    ifsc: 'SAHY0000101',
+  ),
+  BranchMeta(
+    branchId: '8',
+    branchCode: 'PUN-02',
+    branchName: 'Hinjawadi IT Park Branch',
+    city: 'Pune',
+    ifsc: 'SAHY0000102',
+  ),
+  BranchMeta(
+    branchId: '2',
+    branchCode: 'MUM-01',
+    branchName: 'BKC Corporate Treasury',
+    city: 'Mumbai',
+    ifsc: 'SAHY0000201',
+  ),
+  BranchMeta(
+    branchId: '9',
+    branchCode: 'MUM-02',
+    branchName: 'Nariman Point Main',
+    city: 'Mumbai',
+    ifsc: 'SAHY0000202',
+  ),
+  BranchMeta(
+    branchId: '3',
+    branchCode: 'CSN-01',
+    branchName: 'Jalna Road Regional Hub',
+    city: 'Chhatrapati Sambhajinagar',
+    ifsc: 'SAHY0000301',
+  ),
+  BranchMeta(
+    branchId: '4',
+    branchCode: 'NSK-01',
+    branchName: 'College Road Branch',
+    city: 'Nashik',
+    ifsc: 'SAHY0000401',
+  ),
+  BranchMeta(
+    branchId: '5',
+    branchCode: 'NGP-01',
+    branchName: 'Civil Lines Main Branch',
+    city: 'Nagpur',
+    ifsc: 'SAHY0000501',
+  ),
+  BranchMeta(
+    branchId: '6',
+    branchCode: 'KOP-01',
+    branchName: 'Rajarampuri Branch',
+    city: 'Kolhapur',
+    ifsc: 'SAHY0000601',
+  ),
+  BranchMeta(
+    branchId: '7',
+    branchCode: 'BED-01',
+    branchName: 'Nagar Road District Branch',
+    city: 'Beed',
+    ifsc: 'SAHY0000701',
+  ),
+];
 
-  int _titleTapCount = 0;
-  DateTime? _lastTapTime;
+const Map<String, Map<String, String>> kCustomerDirectory = {
+  '1001': {
+    'name': 'Aarav Deshmukh',
+    'tier': 'PRESTIGE CURRENT',
+    'upi': 'aarav.deshmukh@sahyadri',
+    'phone': '+91 98220 41001',
+    'branchId': '1',
+  },
+  '1002': {
+    'name': 'Sneha Kulkarni',
+    'tier': 'WEALTH SAVINGS',
+    'upi': 'sneha.kulkarni@sahyadri',
+    'phone': '+91 98220 41002',
+    'branchId': '2',
+  },
+  '1003': {
+    'name': 'Rohan Patil',
+    'tier': 'CORPORATE EDGE',
+    'upi': 'rohan.patil@sahyadri',
+    'phone': '+91 98220 41003',
+    'branchId': '3',
+  },
+  '1004': {
+    'name': 'Priya Joshi',
+    'tier': 'PLATINUM SALARY',
+    'upi': 'priya.joshi@sahyadri',
+    'phone': '+91 98220 41004',
+    'branchId': '4',
+  },
+  '1005': {
+    'name': 'Vikram Shinde',
+    'tier': 'BUSINESS PRIME',
+    'upi': 'vikram.shinde@sahyadri',
+    'phone': '+91 98220 41005',
+    'branchId': '5',
+  },
+  '1006': {
+    'name': 'Ananya Gokhale',
+    'tier': 'PREMIER SAVINGS',
+    'upi': 'ananya.gokhale@sahyadri',
+    'phone': '+91 98220 41006',
+    'branchId': '6',
+  },
+  '1007': {
+    'name': 'Siddharth Pawar',
+    'tier': 'TREASURY RESERVE',
+    'upi': 'siddharth.pawar@sahyadri',
+    'phone': '+91 98220 41007',
+    'branchId': '7',
+  },
+  '1008': {
+    'name': 'Meera Chavan',
+    'tier': 'WEALTH SAVINGS',
+    'upi': 'meera.chavan@sahyadri',
+    'phone': '+91 98220 41008',
+    'branchId': '8',
+  },
+  '1009': {
+    'name': 'Aditya Bhosale',
+    'tier': 'CORPORATE CURRENT',
+    'upi': 'aditya.bhosale@sahyadri',
+    'phone': '+91 98220 41009',
+    'branchId': '9',
+  },
+  '1010': {
+    'name': 'Kavita Jadhav',
+    'tier': 'PRIVILEGE SAVINGS',
+    'upi': 'kavita.jadhav@sahyadri',
+    'phone': '+91 98220 41010',
+    'branchId': '1',
+  },
+};
+
+String formatINR(dynamic value) {
+  final num parsed =
+      value is num ? value : (double.tryParse(value.toString()) ?? 0.0);
+  final isNegative = parsed < 0;
+  final parts = parsed.abs().toStringAsFixed(2).split('.');
+  String intPart = parts[0];
+  final decPart = parts[1];
+
+  if (intPart.length > 3) {
+    final last3 = intPart.substring(intPart.length - 3);
+    final rawRest = intPart.substring(0, intPart.length - 3);
+    final groups = <String>[];
+    for (int i = rawRest.length; i > 0; i -= 2) {
+      final start = (i - 2) < 0 ? 0 : i - 2;
+      groups.insert(0, rawRest.substring(start, i));
+    }
+    intPart = '${groups.join(',')},$last3';
+  }
+  return '${isNegative ? '-' : ''}₹$intPart.$decPart';
+}
+
+Future<void> exportCsvFile({
+  required BuildContext context,
+  required String fileName,
+  required List<List<dynamic>> rows,
+  String? headerBanner,
+}) async {
+  try {
+    final buffer = StringBuffer();
+    if (headerBanner != null && headerBanner.isNotEmpty) {
+      buffer.writeln(headerBanner);
+      buffer.writeln('');
+    }
+    for (final row in rows) {
+      final escaped = row.map((cell) {
+        final s = (cell ?? '').toString().replaceAll('"', '""');
+        return '"$s"';
+      }).join(',');
+      buffer.writeln(escaped);
+    }
+
+    final dir = await getTemporaryDirectory();
+    final file = File('${dir.path}/$fileName');
+    await file.writeAsString(buffer.toString(), flush: true);
+
+    await Share.shareXFiles(
+      [XFile(file.path, mimeType: 'text/csv')],
+      subject: 'Sahyadri Digital Bank • $fileName',
+    );
+  } catch (e) {
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Export failed: $e')),
+    );
+  }
+}
+
+// ==================== ROOT: BANKER LOGIN GATE ====================
+class BankerPortalRoot extends StatefulWidget {
+  const BankerPortalRoot({super.key});
+
+  @override
+  State<BankerPortalRoot> createState() => _BankerPortalRootState();
+}
+
+class _BankerPortalRootState extends State<BankerPortalRoot> {
+  bool _isAuthenticated = false;
+  String _bankerId = '';
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_isAuthenticated) {
+      return BankerLoginScreen(
+        onAuthenticated: (operatorId) {
+          setState(() {
+            _isAuthenticated = true;
+            _bankerId = operatorId;
+          });
+        },
+      );
+    }
+
+    return BankerWorkspaceScreen(
+      bankerId: _bankerId,
+      onLogout: () => setState(() {
+        _isAuthenticated = false;
+        _bankerId = '';
+      }),
+    );
+  }
+}
+
+// ==================== 1. BANKER CREDENTIAL LOGIN SCREEN ====================
+class BankerLoginScreen extends StatefulWidget {
+  final ValueChanged<String> onAuthenticated;
+  const BankerLoginScreen({super.key, required this.onAuthenticated});
+
+  @override
+  State<BankerLoginScreen> createState() => _BankerLoginScreenState();
+}
+
+class _BankerLoginScreenState extends State<BankerLoginScreen> {
+  final _userController = TextEditingController();
+  final _passController = TextEditingController();
+  bool _obscurePassword = true;
+  String? _errorText;
+
+  void _attemptLogin() {
+    final user = _userController.text.trim();
+    final pass = _passController.text.trim();
+    if (user == AppConfig.devUser && pass == AppConfig.devPass) {
+      setState(() => _errorText = null);
+      widget.onAuthenticated(user);
+    } else {
+      setState(() {
+        _errorText = 'Invalid Banker ID or Security Passcode';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFF091E3A),
+      body: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Container(
+                  width: 68,
+                  height: 68,
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFFFFD54F), Color(0xFFFFB300)],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: const Icon(
+                    Icons.account_balance_rounded,
+                    color: Color(0xFF091E3A),
+                    size: 36,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                const Text(
+                  'Sahyadri Digital Bank',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 23,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 0.3,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'CORE BANKING & BRANCH OPERATIONS • ${AppConfig.appEnv.toUpperCase()}',
+                  style: const TextStyle(
+                    color: Color(0xFFFFD54F),
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 0.8,
+                  ),
+                ),
+                const SizedBox(height: 28),
+                Container(
+                  padding: const EdgeInsets.all(22),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Text(
+                        'Banker Sign In',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF091E3A),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Authorized branch officers & treasury staff only',
+                        style: TextStyle(fontSize: 12, color: Colors.blueGrey),
+                      ),
+                      const SizedBox(height: 18),
+                      TextField(
+                        controller: _userController,
+                        textInputAction: TextInputAction.next,
+                        decoration: InputDecoration(
+                          labelText: 'Banker Employee ID',
+                          prefixIcon: const Icon(Icons.badge_outlined),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      TextField(
+                        controller: _passController,
+                        obscureText: _obscurePassword,
+                        onSubmitted: (_) => _attemptLogin(),
+                        decoration: InputDecoration(
+                          labelText: 'Core Access Password',
+                          prefixIcon: const Icon(Icons.lock_outline),
+                          suffixIcon: IconButton(
+                            icon: Icon(_obscurePassword
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined),
+                            onPressed: () => setState(
+                                () => _obscurePassword = !_obscurePassword),
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                      ),
+                      if (_errorText != null) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFEBEE),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            _errorText!,
+                            style: const TextStyle(
+                              color: Color(0xFFC62828),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 18),
+                      FilledButton.icon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: const Color(0xFF091E3A),
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        onPressed: _attemptLogin,
+                        icon: const Icon(Icons.login_rounded),
+                        label: const Text(
+                          'Authenticate & Open Portal',
+                          style: TextStyle(
+                              fontSize: 15, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ==================== 2. MAIN WORKSPACE (CITIES + GOVERNANCE) ====================
+class BankerWorkspaceScreen extends StatefulWidget {
+  final String bankerId;
+  final VoidCallback onLogout;
+
+  const BankerWorkspaceScreen({
+    super.key,
+    required this.bankerId,
+    required this.onLogout,
+  });
+
+  @override
+  State<BankerWorkspaceScreen> createState() => _BankerWorkspaceScreenState();
+}
+
+class _BankerWorkspaceScreenState extends State<BankerWorkspaceScreen> {
+  int _bottomIndex = 0; // 0 = Branch Network (Cities), 1 = DQ & Alerts, 2 = ETL Audit
+  String _citySearchQuery = '';
+  final _searchController = TextEditingController();
 
   bool _isLoading = true;
   String? _errorMessage;
 
   List<dynamic> _accounts = [];
-  List<dynamic> _transactions = [];
-  List<dynamic> _branches = [];
-  List<dynamic> _auditLogs = [];
+  List<dynamic> _branchSummaries = [];
   List<dynamic> _dqResults = [];
   List<dynamic> _alerts = [];
-  Map<String, dynamic> _historyStats = {};
-
-  static const Map<String, Map<String, String>> _customerProfiles = {
-    '1001': {
-      'name': 'Aarav Deshmukh',
-      'tier': 'PRESTIGE CURRENT',
-      'upi': 'aarav.deshmukh@sahyadri',
-      'cardLast4': '4821',
-    },
-    '1002': {
-      'name': 'Sneha Kulkarni',
-      'tier': 'WEALTH SAVINGS',
-      'upi': 'sneha.kulkarni@sahyadri',
-      'cardLast4': '7390',
-    },
-    '1003': {
-      'name': 'Rohan Patil',
-      'tier': 'CORPORATE EDGE',
-      'upi': 'rohan.patil@sahyadri',
-      'cardLast4': '1954',
-    },
-    '1004': {
-      'name': 'Priya Joshi',
-      'tier': 'PLATINUM SALARY',
-      'upi': 'priya.joshi@sahyadri',
-      'cardLast4': '6042',
-    },
-    '1005': {
-      'name': 'Vikram Shinde',
-      'tier': 'BUSINESS PRIME',
-      'upi': 'vikram.shinde@sahyadri',
-      'cardLast4': '8517',
-    },
-    '1006': {
-      'name': 'Ananya Gokhale',
-      'tier': 'PREMIER SAVINGS',
-      'upi': 'ananya.gokhale@sahyadri',
-      'cardLast4': '3209',
-    },
-    '1007': {
-      'name': 'Siddharth Pawar',
-      'tier': 'TREASURY RESERVE',
-      'upi': 'siddharth.pawar@sahyadri',
-      'cardLast4': '9463',
-    },
-  };
-
-  static const Map<String, String> _branchNames = {
-    '1': 'Pune Main • FC Road',
-    '2': 'Mumbai • BKC Flagship',
-    '3': 'Chhatrapati Sambhajinagar',
-    '4': 'Nashik • College Road',
-    '5': 'Nagpur • Civil Lines',
-    '6': 'Kolhapur • Rajarampuri',
-    '7': 'Beed • Nagar Road',
-  };
+  List<dynamic> _auditLogs = [];
 
   @override
   void initState() {
     super.initState();
-    _fetchAllData();
-  }
-
-  String _formatINR(dynamic value) {
-    final num parsed =
-        value is num ? value : (double.tryParse(value.toString()) ?? 0.0);
-    final isNegative = parsed < 0;
-    final parts = parsed.abs().toStringAsFixed(2).split('.');
-    String intPart = parts[0];
-    final decPart = parts[1];
-
-    if (intPart.length > 3) {
-      final last3 = intPart.substring(intPart.length - 3);
-      final rawRest = intPart.substring(0, intPart.length - 3);
-      final groups = <String>[];
-      for (int i = rawRest.length; i > 0; i -= 2) {
-        final start = (i - 2) < 0 ? 0 : i - 2;
-        groups.insert(0, rawRest.substring(start, i));
-      }
-      intPart = '${groups.join(',')},$last3';
-    }
-    return '${isNegative ? '-' : ''}₹$intPart.$decPart';
+    _loadCoreData();
   }
 
   Future<List<dynamic>> _getEndpoint(String path) async {
     final uri = Uri.parse('${AppConfig.apiUrl}$path');
     final response = await http.get(uri).timeout(
           const Duration(seconds: 60),
-          onTimeout: () => throw TimeoutException(
-            'Server wake-up timed out (60s). Pull down to retry.',
-          ),
+          onTimeout: () =>
+              throw TimeoutException('Server wake-up timed out (60s).'),
         );
-
     if (response.statusCode != 200) {
       throw Exception('HTTP ${response.statusCode} on $path');
     }
-
     final decoded = jsonDecode(response.body);
-    if (decoded is List) return decoded;
-    if (decoded is Map && decoded.containsKey('data')) {
-      return decoded['data'] as List<dynamic>;
-    }
-    return [];
+    return decoded is List ? decoded : [];
   }
 
   Future<List<dynamic>> _getEndpointSafe(String path) async {
@@ -169,7 +515,7 @@ class _BankHomeScreenState extends State<BankHomeScreen> {
     }
   }
 
-  Future<void> _fetchAllData() async {
+  Future<void> _loadCoreData() async {
     setState(() {
       _isLoading = true;
       _errorMessage = null;
@@ -177,27 +523,18 @@ class _BankHomeScreenState extends State<BankHomeScreen> {
 
     try {
       final accounts = await _getEndpoint('/accounts');
-      final transactions = await _getEndpoint('/transactions');
       final branches = await _getEndpointSafe('/branches');
-      final auditLogs = await _getEndpointSafe('/audit');
-      final dqResults = await _getEndpointSafe('/dq');
+      final dq = await _getEndpointSafe('/dq');
       final alerts = await _getEndpointSafe('/alerts');
-      final historyList = await _getEndpointSafe('/history');
+      final audit = await _getEndpointSafe('/audit');
 
       if (!mounted) return;
       setState(() {
         _accounts = accounts;
-        _transactions = transactions;
-        _branches = branches;
-        _auditLogs = auditLogs;
-        _dqResults = dqResults;
+        _branchSummaries = branches;
+        _dqResults = dq;
         _alerts = alerts;
-        _historyStats = historyList.isNotEmpty
-            ? Map<String, dynamic>.from(historyList.first as Map)
-            : {};
-        if (_selectedAccountIndex >= _accounts.length) {
-          _selectedAccountIndex = 0;
-        }
+        _auditLogs = audit;
         _isLoading = false;
       });
     } catch (e) {
@@ -209,119 +546,66 @@ class _BankHomeScreenState extends State<BankHomeScreen> {
     }
   }
 
-  void _handleTitleTap() {
-    final now = DateTime.now();
-    if (_lastTapTime == null ||
-        now.difference(_lastTapTime!) > const Duration(seconds: 2)) {
-      _titleTapCount = 1;
-    } else {
-      _titleTapCount++;
+  String _resolveBranchIdForAccount(Map<dynamic, dynamic> acc) {
+    final id = acc['account_id'].toString();
+    if (kCustomerDirectory.containsKey(id)) {
+      return kCustomerDirectory[id]!['branchId']!;
     }
-    _lastTapTime = now;
-
-    if (_titleTapCount >= 3) {
-      _titleTapCount = 0;
-      if (_isDeveloperMode) {
-        setState(() => _isDeveloperMode = false);
-      } else {
-        _showDeveloperLoginDialog();
-      }
-    }
+    final backendBranch = (acc['branch_id'] ?? '').toString();
+    if (backendBranch.isNotEmpty) return backendBranch;
+    return '1';
   }
 
-  void _showDeveloperLoginDialog() {
-    final userController = TextEditingController();
-    final passController = TextEditingController();
-    String? dialogError;
+  List> _accountsForBranch(String branchId) {
+    return _accounts
+        .where((a) => _resolveBranchIdForAccount(a) == branchId)
+        .map((a) => Map<dynamic, dynamic>.from(a as Map))
+        .toList();
+  }
 
-    showDialog(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-          title: const Row(
-            children: [
-              Icon(Icons.shield_outlined, color: Color(0xFF091E3A)),
-              SizedBox(width: 10),
-              Text('Governance & Ops Console', style: TextStyle(fontSize: 17)),
-            ],
+  List> _accountsForCity(String city) {
+    final cityBranchIds = kBranchDirectory
+        .where((b) => b.city.toLowerCase() == city.toLowerCase())
+        .map((b) => b.branchId)
+        .toSet();
+    return _accounts
+        .where((a) => cityBranchIds.contains(_resolveBranchIdForAccount(a)))
+        .map((a) => Map<dynamic, dynamic>.from(a as Map))
+        .toList();
+  }
+
+  void _openDirectAccountLookup(String query) {
+    final q = query.trim().toLowerCase();
+    final matches = _accounts.where((a) {
+      final id = a['account_id'].toString().toLowerCase();
+      final name =
+          (kCustomerDirectory[a['account_id'].toString()]?['name'] ?? '')
+              .toLowerCase();
+      return id.contains(q) || name.contains(q);
+    }).toList();
+
+    if (matches.length == 1) {
+      final acc = Map<dynamic, dynamic>.from(matches.first as Map);
+      final bId = _resolveBranchIdForAccount(acc);
+      final branch = kBranchDirectory.firstWhere(
+        (b) => b.branchId == bId,
+        orElse: () => kBranchDirectory.first,
+      );
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => CustomerLedgerScreen(
+            account: acc,
+            branch: branch,
           ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: userController,
-                decoration: const InputDecoration(
-                  labelText: 'Operator ID',
-                  prefixIcon: Icon(Icons.badge_outlined),
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: passController,
-                obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: 'Security Key',
-                  prefixIcon: Icon(Icons.lock_outline),
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              if (dialogError != null) ...[
-                const SizedBox(height: 10),
-                Text(
-                  dialogError!,
-                  style: const TextStyle(color: Colors.red, fontSize: 13),
-                ),
-              ],
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFF091E3A),
-              ),
-              onPressed: () {
-                if (userController.text.trim() == AppConfig.devUser &&
-                    passController.text.trim() == AppConfig.devPass) {
-                  Navigator.pop(ctx);
-                  setState(() {
-                    _isDeveloperMode = true;
-                    _devTabIndex = 0;
-                  });
-                } else {
-                  setDialogState(() {
-                    dialogError = 'Invalid operator credentials';
-                  });
-                }
-              },
-              child: const Text('Unlock Console'),
-            ),
-          ],
         ),
-      ),
-    );
-  }
-
-  Color _envBadgeColor() {
-    switch (AppConfig.appEnv.toUpperCase()) {
-      case 'PROD':
-        return const Color(0xFFD32F2F);
-      case 'TEST':
-        return const Color(0xFFF57C00);
-      default:
-        return const Color(0xFF2E7D32);
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final openAlertsCount = _alerts
+    final openAlerts = _alerts
         .where((a) => (a['status'] ?? '').toString().toUpperCase() == 'NEW')
         .length;
 
@@ -329,171 +613,97 @@ class _BankHomeScreenState extends State<BankHomeScreen> {
       appBar: AppBar(
         backgroundColor: const Color(0xFF091E3A),
         foregroundColor: Colors.white,
-        elevation: 0,
-        title: GestureDetector(
-          onTap: _handleTitleTap,
-          behavior: HitTestBehavior.opaque,
-          child: Row(
-            children: [
-              Container(
-                width: 34,
-                height: 34,
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFFFFD54F), Color(0xFFFFB300)],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(9),
-                ),
-                child: const Icon(
-                  Icons.account_balance_rounded,
-                  color: Color(0xFF091E3A),
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: 10),
-              const Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Sahyadri Digital Bank',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 16,
-                        letterSpacing: 0.2,
-                      ),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    Text(
-                      'Wealth & Treasury Banking',
-                      style: TextStyle(fontSize: 11, color: Colors.white60),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Sahyadri Digital Bank',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+            ),
+            Text(
+              'Officer: ${widget.bankerId} • ${AppConfig.appEnv.toUpperCase()}',
+              style: const TextStyle(fontSize: 11, color: Colors.white70),
+            ),
+          ],
         ),
         actions: [
-          if (_isDeveloperMode) ...[
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-              decoration: BoxDecoration(
-                color: _envBadgeColor(),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: Colors.white24),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(Icons.cloud_done, size: 12, color: Colors.white),
-                  const SizedBox(width: 4),
-                  Text(
-                    AppConfig.appEnv.toUpperCase(),
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 11,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            IconButton(
-              icon: const Icon(Icons.logout_rounded, color: Colors.white),
-              tooltip: 'Exit Governance Console',
-              onPressed: () => setState(() => _isDeveloperMode = false),
-            ),
-          ] else
-            IconButton(
-              icon: const Icon(Icons.admin_panel_settings_outlined,
-                  color: Colors.white70),
-              tooltip: 'Governance Console',
-              onPressed: _showDeveloperLoginDialog,
-            ),
+          IconButton(
+            icon: const Icon(Icons.ios_share_rounded),
+            tooltip: 'Export Current View CSV',
+            onPressed: _exportActiveTab,
+          ),
+          IconButton(
+            icon: const Icon(Icons.logout_rounded),
+            tooltip: 'Sign Out',
+            onPressed: widget.onLogout,
+          ),
         ],
       ),
       body: RefreshIndicator(
-        onRefresh: _fetchAllData,
-        child: _isDeveloperMode ? _buildDeveloperView() : _buildCustomerView(),
+        onRefresh: _loadCoreData,
+        child: _isLoading
+            ? const Center(child: CircularProgressIndicator())
+            : _errorMessage != null
+                ? _buildErrorView()
+                : _bottomIndex == 0
+                    ? _buildCitiesLayer()
+                    : _bottomIndex == 1
+                        ? _buildGovernanceLayer()
+                        : _buildAuditLayer(),
       ),
-      bottomNavigationBar: _isDeveloperMode
-          ? NavigationBar(
-              backgroundColor: Colors.white,
-              elevation: 4,
-              selectedIndex: _devTabIndex,
-              onDestinationSelected: (idx) =>
-                  setState(() => _devTabIndex = idx),
-              destinations: [
-                const NavigationDestination(
-                  icon: Icon(Icons.storage_outlined),
-                  selectedIcon: Icon(Icons.storage),
-                  label: 'Warehouse',
-                ),
-                const NavigationDestination(
-                  icon: Icon(Icons.hub_outlined),
-                  selectedIcon: Icon(Icons.hub),
-                  label: 'Branches',
-                ),
-                NavigationDestination(
-                  icon: Badge(
-                    isLabelVisible: openAlertsCount > 0,
-                    label: Text('$openAlertsCount'),
-                    child: const Icon(Icons.gpp_maybe_outlined),
-                  ),
-                  selectedIcon: Badge(
-                    isLabelVisible: openAlertsCount > 0,
-                    label: Text('$openAlertsCount'),
-                    child: const Icon(Icons.gpp_maybe),
-                  ),
-                  label: 'DQ & Alerts',
-                ),
-                const NavigationDestination(
-                  icon: Icon(Icons.fact_check_outlined),
-                  selectedIcon: Icon(Icons.fact_check),
-                  label: 'ETL Audit',
-                ),
-              ],
-            )
-          : null,
+      bottomNavigationBar: NavigationBar(
+        backgroundColor: Colors.white,
+        selectedIndex: _bottomIndex,
+        onDestinationSelected: (idx) => setState(() => _bottomIndex = idx),
+        destinations: [
+          const NavigationDestination(
+            icon: Icon(Icons.location_city_outlined),
+            selectedIcon: Icon(Icons.location_city),
+            label: 'Cities & Branches',
+          ),
+          NavigationDestination(
+            icon: Badge(
+              isLabelVisible: openAlerts > 0,
+              label: Text('$openAlerts'),
+              child: const Icon(Icons.gpp_maybe_outlined),
+            ),
+            selectedIcon: Badge(
+              isLabelVisible: openAlerts > 0,
+              label: Text('$openAlerts'),
+              child: const Icon(Icons.gpp_maybe),
+            ),
+            label: 'DQ & Alerts',
+          ),
+          const NavigationDestination(
+            icon: Icon(Icons.fact_check_outlined),
+            selectedIcon: Icon(Icons.fact_check),
+            label: 'ETL Audit',
+          ),
+        ],
+      ),
     );
   }
 
-  Widget _buildScrollableMessage(String message, {bool isError = false}) {
+  Widget _buildErrorView() {
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(24),
       children: [
         SizedBox(
-          height: MediaQuery.of(context).size.height * 0.65,
+          height: MediaQuery.of(context).size.height * 0.6,
           child: Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(
-                  isError ? Icons.cloud_off_rounded : Icons.inbox_outlined,
-                  size: 52,
-                  color: isError ? Colors.redAccent : Colors.blueGrey,
-                ),
+                const Icon(Icons.cloud_off, size: 48, color: Colors.redAccent),
+                const SizedBox(height: 12),
+                Text('Connection Error: $_errorMessage',
+                    textAlign: TextAlign.center),
                 const SizedBox(height: 16),
-                Text(
-                  message,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: 15,
-                    color: isError ? Colors.red.shade900 : Colors.black87,
-                  ),
-                ),
-                const SizedBox(height: 18),
                 FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFF091E3A),
-                  ),
-                  onPressed: _fetchAllData,
+                  onPressed: _loadCoreData,
                   icon: const Icon(Icons.refresh),
-                  label: const Text('Sync Now'),
+                  label: const Text('Retry Connection'),
                 ),
               ],
             ),
@@ -503,455 +713,1380 @@ class _BankHomeScreenState extends State<BankHomeScreen> {
     );
   }
 
-  // ==================== CUSTOMER NEO-BANK VIEW ====================
-  Widget _buildCustomerView() {
-    if (_isLoading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (_errorMessage != null) {
-      return _buildScrollableMessage(
-        'Unable to reach Core Banking Server.\nPull down to refresh.',
-        isError: true,
-      );
-    }
-    if (_accounts.isEmpty) {
-      return _buildScrollableMessage('No active accounts found.');
-    }
+  // ==================== LAYER 1: CITIES DIRECTORY ====================
+  Widget _buildCitiesLayer() {
+    final allCities =
+        kBranchDirectory.map((b) => b.city).toSet().toList();
+    final q = _citySearchQuery.trim().toLowerCase();
 
-    final selectedAccount = _accounts[_selectedAccountIndex];
-    final selectedId = selectedAccount['account_id'].toString();
-    final profile = _customerProfiles[selectedId] ??
-        {
-          'name': 'Account Holder #$selectedId',
-          'tier': 'PRIVILEGE BANKING',
-          'upi': 'user$selectedId@sahyadri',
-          'cardLast4': selectedId.padLeft(4, '0'),
-        };
+    // Global quick-match on account number or holder name right from top bar
+    final matchingAccounts = q.isEmpty
+        ? >[]
+        : _accounts
+            .where((a) {
+              final id = a['account_id'].toString().toLowerCase();
+              final name = (kCustomerDirectory[a['account_id'].toString()]
+                          ?['name'] ??
+                      '')
+                  .toLowerCase();
+              return id.contains(q) || name.contains(q);
+            })
+            .map((a) => Map<dynamic, dynamic>.from(a as Map))
+            .toList();
 
-    final double credits =
-        double.tryParse((selectedAccount['total_credits'] ?? 0).toString()) ?? 0;
-    final double debits =
-        double.tryParse((selectedAccount['total_debits'] ?? 0).toString()) ?? 0;
-    final double totalFlow = (credits + debits) == 0 ? 1 : (credits + debits);
-    final double creditRatio = (credits / totalFlow).clamp(0.05, 0.95);
-
-    final accountTxns = _transactions.where((t) {
-      final tid = (t['account_id'] ?? '').toString();
-      final matchesAccount = tid.isEmpty || tid == selectedId;
-      if (!matchesAccount) return false;
-      if (_selectedTxnFilter == 'ALL') return true;
-      final type = (t['transaction_type'] ?? t['txn_type'] ?? '')
-          .toString()
-          .toUpperCase();
-      return type == _selectedTxnFilter;
+    final filteredCities = allCities.where((city) {
+      if (q.isEmpty) return true;
+      if (city.toLowerCase().contains(q)) return true;
+      final hasMatchingBranch = kBranchDirectory.any((b) =>
+          b.city == city &&
+          (b.branchName.toLowerCase().contains(q) ||
+              b.branchCode.toLowerCase().contains(q)));
+      return hasMatchingBranch;
     }).toList();
+
+    double totalBankLiquidity = 0;
+    for (final a in _accounts) {
+      totalBankLiquidity +=
+          double.tryParse((a['net_balance'] ?? 0).toString()) ?? 0;
+    }
 
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.only(bottom: 28),
+      padding: const EdgeInsets.all(16),
       children: [
-        // Top Navy Virtual Card Carousel
+        // Top Executive KPI Card
         Container(
-          decoration: const BoxDecoration(
-            color: Color(0xFF091E3A),
-            borderRadius: BorderRadius.only(
-              bottomLeft: Radius.circular(28),
-              bottomRight: Radius.circular(28),
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              colors: [Color(0xFF091E3A), Color(0xFF163A63)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
             ),
+            borderRadius: BorderRadius.circular(18),
           ),
-          padding: const EdgeInsets.fromLTRB(0, 6, 0, 22),
-          child: Column(
+          child: Row(
             children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 18),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              const CircleAvatar(
+                radius: 24,
+                backgroundColor: Colors.white12,
+                child: Icon(Icons.public_rounded,
+                    color: Color(0xFFFFD54F), size: 26),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    const Text(
+                      'Maharashtra Regional Network',
+                      style: TextStyle(color: Colors.white70, fontSize: 12),
+                    ),
+                    const SizedBox(height: 3),
                     Text(
-                      'Welcome, ${profile['name']}',
+                      formatINR(totalBankLiquidity),
                       style: const TextStyle(
                         color: Colors.white,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
+                        fontSize: 21,
+                        fontWeight: FontWeight.bold,
                       ),
                     ),
-                    Row(
-                      children: [
-                        InkWell(
-                          onTap: () => setState(
-                              () => _maskAccountNumber = !_maskAccountNumber),
-                          child: Padding(
-                            padding: const EdgeInsets.all(4),
-                            child: Icon(
-                              _maskAccountNumber
-                                  ? Icons.visibility_outlined
-                                  : Icons.visibility_off_outlined,
-                              color: Colors.white70,
-                              size: 18,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          '${_selectedAccountIndex + 1}/${_accounts.length}',
-                          style: const TextStyle(
-                              color: Colors.white54, fontSize: 12),
-                        ),
-                      ],
+                    const SizedBox(height: 2),
+                    Text(
+                      '${allCities.length} Cities  •  ${kBranchDirectory.length} Branches  •  ${_accounts.length} Customers',
+                      style: const TextStyle(
+                          color: Colors.tealAccent, fontSize: 11),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 12),
-              SizedBox(
-                height: 192,
-                child: PageView.builder(
-                  controller: PageController(viewportFraction: 0.90),
-                  itemCount: _accounts.length,
-                  onPageChanged: (idx) =>
-                      setState(() => _selectedAccountIndex = idx),
-                  itemBuilder: (_, idx) {
-                    final acc = _accounts[idx];
-                    final id = acc['account_id'].toString();
-                    final cardProf = _customerProfiles[id] ?? profile;
-                    final balance = _formatINR(acc['net_balance'] ?? 0);
-                    final maskedAc = _maskAccountNumber
-                        ? '•••• •••• $id'
-                        : '5010 0089 $id';
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
 
-                    return Container(
-                      margin: const EdgeInsets.only(right: 12),
-                      padding: const EdgeInsets.all(20),
-                      decoration: BoxDecoration(
-                        gradient: const LinearGradient(
-                          colors: [
-                            Color(0xFF1A3A63),
-                            Color(0xFF0E2542),
-                            Color(0xFF071529),
-                          ],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(
-                            color: const Color(0xFFFFD54F).withOpacity(0.35)),
+        // Search Bar (Search City, Branch, or Account Number)
+        TextField(
+          controller: _searchController,
+          onChanged: (val) => setState(() => _citySearchQuery = val),
+          onSubmitted: _openDirectAccountLookup,
+          decoration: InputDecoration(
+            hintText: 'Search city, branch, or account number (e.g. 1001)...',
+            prefixIcon: const Icon(Icons.search),
+            suffixIcon: _citySearchQuery.isNotEmpty
+                ? IconButton(
+                    icon: const Icon(Icons.clear),
+                    onPressed: () {
+                      _searchController.clear();
+                      setState(() => _citySearchQuery = '');
+                    },
+                  )
+                : null,
+            filled: true,
+            fillColor: Colors.white,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: BorderSide.none,
+            ),
+          ),
+        ),
+
+        // Direct Account Number Match Results (if user typed an A/C number)
+        if (matchingAccounts.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          Text(
+            'Direct Account Matches (${matchingAccounts.length})',
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF091E3A),
+            ),
+          ),
+          const SizedBox(height: 6),
+          ...matchingAccounts.map((acc) {
+            final id = acc['account_id'].toString();
+            final profile = kCustomerDirectory[id];
+            final bId = _resolveBranchIdForAccount(acc);
+            final branch = kBranchDirectory.firstWhere(
+              (b) => b.branchId == bId,
+              orElse: () => kBranchDirectory.first,
+            );
+            return Card(
+              elevation: 0,
+              color: const Color(0xFFEAF2FF),
+              margin: const EdgeInsets.only(bottom: 8),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14)),
+              child: ListTile(
+                leading: const CircleAvatar(
+                  backgroundColor: Color(0xFF091E3A),
+                  child: Icon(Icons.person, color: Color(0xFFFFD54F), size: 18),
+                ),
+                title: Text(
+                  'A/C $id • ${profile?['name'] ?? 'Account Holder'}',
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w700, fontSize: 14),
+                ),
+                subtitle: Text(
+                  '${branch.city} (${branch.branchCode}) • ${formatINR(acc['net_balance'] ?? 0)}',
+                  style: const TextStyle(fontSize: 12),
+                ),
+                trailing: const Icon(Icons.arrow_forward_ios, size: 15),
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => CustomerLedgerScreen(
+                        account: acc,
+                        branch: branch,
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                    ),
+                  );
+                },
+              ),
+            );
+          }),
+        ],
+
+        const SizedBox(height: 16),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            const Text(
+              'Select City',
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFF091E3A),
+              ),
+            ),
+            Text(
+              '${filteredCities.length} cities',
+              style: const TextStyle(fontSize: 12, color: Colors.blueGrey),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+
+        ...filteredCities.map((city) {
+          final cityBranches =
+              kBranchDirectory.where((b) => b.city == city).toList();
+          final cityAccounts = _accountsForCity(city);
+          double cityBalance = 0;
+          for (final a in cityAccounts) {
+            cityBalance +=
+                double.tryParse((a['net_balance'] ?? 0).toString()) ?? 0;
+          }
+
+          return Card(
+            elevation: 0,
+            color: Colors.white,
+            margin: const EdgeInsets.only(bottom: 10),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            child: ListTile(
+              contentPadding:
+                  const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              leading: CircleAvatar(
+                radius: 22,
+                backgroundColor: const Color(0xFFEAF0F8),
+                child: const Icon(Icons.location_city_rounded,
+                    color: Color(0xFF091E3A)),
+              ),
+              title: Text(
+                city,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 16,
+                  color: Color(0xFF091E3A),
+                ),
+              ),
+              subtitle: Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  '${cityBranches.length} Branch${cityBranches.length > 1 ? 'es' : ''}  •  ${cityAccounts.length} Registered Customers',
+                  style: const TextStyle(fontSize: 12, color: Colors.blueGrey),
+                ),
+              ),
+              trailing: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    formatINR(cityBalance),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                      color: Color(0xFF1B5E20),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Icon(Icons.chevron_right_rounded,
+                      color: Colors.blueGrey),
+                ],
+              ),
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => CityBranchesScreen(
+                      city: city,
+                      branches: cityBranches,
+                      allAccounts: _accounts,
+                      branchSummaries: _branchSummaries,
+                    ),
+                  ),
+                );
+              },
+            ),
+          );
+        }),
+      ],
+    );
+  }
+
+  // ==================== GOVERNANCE & AUDIT TABS ====================
+  Widget _buildGovernanceLayer() {
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(16),
+      children: [
+        const Text(
+          'Automated Data Quality Rules (R0–R6)',
+          style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF091E3A)),
+        ),
+        const SizedBox(height: 8),
+        if (_dqResults.isEmpty)
+          const Card(
+            color: Colors.white,
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('No DQ rule evaluations recorded yet.'),
+            ),
+          )
+        else
+          ..._dqResults.map((dq) {
+            final offending = dq['offending_rows'] ?? 0;
+            final isPass =
+                (dq['status'] ?? '').toString().toUpperCase() == 'PASS' &&
+                    offending == 0;
+            return Card(
+              elevation: 0,
+              color: Colors.white,
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                leading: CircleAvatar(
+                  backgroundColor: isPass
+                      ? const Color(0xFFE8F5E9)
+                      : const Color(0xFFFFEBEE),
+                  child: Text(
+                    '${dq['rule_id']}',
+                    style: TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 12,
+                      color: isPass ? Colors.green.shade800 : Colors.red.shade800,
+                    ),
+                  ),
+                ),
+                title: Text('${dq['description']}',
+                    style: const TextStyle(
+                        fontSize: 13, fontWeight: FontWeight.w600)),
+                subtitle: Text(
+                    'Severity: ${dq['severity']} • Offending Rows: $offending'),
+                trailing: Text(
+                  '${dq['status']}',
+                  style: TextStyle(
+                    fontWeight: FontWeight.bold,
+                    color: isPass ? Colors.green.shade700 : Colors.red.shade700,
+                  ),
+                ),
+              ),
+            );
+          }),
+        const SizedBox(height: 16),
+        const Text(
+          'Compliance & Velocity Alerts (A1–A2)',
+          style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF091E3A)),
+        ),
+        const SizedBox(height: 8),
+        if (_alerts.isEmpty)
+          const Card(
+            color: Colors.white,
+            child: Padding(
+              padding: EdgeInsets.all(16),
+              child: Text('No compliance alerts triggered.'),
+            ),
+          )
+        else
+          ..._alerts.map((al) => Card(
+                elevation: 0,
+                color: Colors.white,
+                margin: const EdgeInsets.only(bottom: 8),
+                child: ListTile(
+                  leading: const CircleAvatar(
+                    backgroundColor: Color(0xFFFFF3E0),
+                    child: Icon(Icons.warning_amber_rounded,
+                        color: Color(0xFFEF6C00)),
+                  ),
+                  title: Text('[${al['rule_id']}] A/C ${al['account_id']}',
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
+                  subtitle: Text('${al['detail']} • ${al['alert_date']}'),
+                  trailing: Text('${al['status']}',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.bold, fontSize: 11)),
+                ),
+              )),
+      ],
+    );
+  }
+
+  Widget _buildAuditLayer() {
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(16),
+      children: [
+        const Text(
+          'Multi-Format Ingestion Audit Trail',
+          style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF091E3A)),
+        ),
+        const SizedBox(height: 8),
+        ..._auditLogs.map((log) => Card(
+              elevation: 0,
+              color: Colors.white,
+              margin: const EdgeInsets.only(bottom: 8),
+              child: ListTile(
+                leading: const Icon(Icons.check_circle, color: Colors.green),
+                title: Text('${log['source_file']} → ${log['target_table']}',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w600, fontSize: 13)),
+                subtitle: Text(
+                    'Read: ${log['rows_read']} | Loaded: ${log['rows_loaded']} | ${log['run_ts']}'),
+                trailing: Text('${log['status']}',
+                    style: const TextStyle(
+                        color: Colors.green, fontWeight: FontWeight.bold)),
+              ),
+            )),
+      ],
+    );
+  }
+
+  void _exportActiveTab() {
+    if (_bottomIndex == 0) {
+      final rows = <List<dynamic>>[
+        ['City', 'Branch Code', 'Branch Name', 'IFSC', 'Registered Accounts', 'Total Liquidity (INR)']
+      ];
+      for (final b in kBranchDirectory) {
+        final bAccs = _accountsForBranch(b.branchId);
+        double bal = 0;
+        for (final a in bAccs) {
+          bal += double.tryParse((a['net_balance'] ?? 0).toString()) ?? 0;
+        }
+        rows.add([b.city, b.branchCode, b.branchName, b.ifsc, bAccs.length, bal.toStringAsFixed(2)]);
+      }
+      exportCsvFile(
+        context: context,
+        fileName: 'Sahyadri_Bank_Cities_Branches.csv',
+        headerBanner: 'SAHYADRI DIGITAL BANK - REGIONAL CITY & BRANCH DIRECTORY',
+        rows: rows,
+      );
+    } else if (_bottomIndex == 1) {
+      final rows = <List<dynamic>>[
+        ['Type', 'Rule ID', 'Description / Detail', 'Severity / Account', 'Status']
+      ];
+      for (final d in _dqResults) {
+        rows.add(['DQ_RULE', d['rule_id'], d['description'], d['severity'], d['status']]);
+      }
+      for (final a in _alerts) {
+        rows.add(['AML_ALERT', a['rule_id'], a['detail'], 'A/C ${a['account_id']}', a['status']]);
+      }
+      exportCsvFile(
+        context: context,
+        fileName: 'Sahyadri_Bank_DQ_Alerts.csv',
+        headerBanner: 'SAHYADRI DIGITAL BANK - DATA QUALITY & COMPLIANCE REPORT',
+        rows: rows,
+      );
+    } else {
+      final rows = <List<dynamic>>[
+        ['Audit ID', 'Source File', 'Target Table', 'Rows Read', 'Rows Loaded', 'Status', 'Timestamp']
+      ];
+      for (final l in _auditLogs) {
+        rows.add([l['audit_id'], l['source_file'], l['target_table'], l['rows_read'], l['rows_loaded'], l['status'], l['run_ts']]);
+      }
+      exportCsvFile(
+        context: context,
+        fileName: 'Sahyadri_Bank_ETL_Audit.csv',
+        headerBanner: 'SAHYADRI DIGITAL BANK - ETL INGESTION AUDIT LOG',
+        rows: rows,
+      );
+    }
+  }
+}
+
+// ==================== 3. LAYER 2: BRANCHES UNDER CITY ====================
+class CityBranchesScreen extends StatefulWidget {
+  final String city;
+  final List<BranchMeta> branches;
+  final List<dynamic> allAccounts;
+  final List<dynamic> branchSummaries;
+
+  const CityBranchesScreen({
+    super.key,
+    required this.city,
+    required this.branches,
+    required this.allAccounts,
+    required this.branchSummaries,
+  });
+
+  @override
+  State<CityBranchesScreen> createState() => _CityBranchesScreenState();
+}
+
+class _CityBranchesScreenState extends State<CityBranchesScreen> {
+  String _searchQuery = '';
+  final _searchCtrl = TextEditingController();
+
+  List> _accountsInBranch(String branchId) {
+    return widget.allAccounts.where((a) {
+      final id = a['account_id'].toString();
+      final mapped = kCustomerDirectory[id]?['branchId'] ??
+          (a['branch_id'] ?? '1').toString();
+      return mapped == branchId;
+    }).map((a) => Map<dynamic, dynamic>.from(a as Map)).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _searchQuery.trim().toLowerCase();
+
+    final filteredBranches = widget.branches.where((b) {
+      if (q.isEmpty) return true;
+      return b.branchName.toLowerCase().contains(q) ||
+          b.branchCode.toLowerCase().contains(q) ||
+          b.ifsc.toLowerCase().contains(q);
+    }).toList();
+
+    // Also allow searching an account number directly inside this city
+    final cityBranchIds = widget.branches.map((b) => b.branchId).toSet();
+    final matchingCityAccounts = q.isEmpty
+        ? >[]
+        : widget.allAccounts
+            .where((a) {
+              final id = a['account_id'].toString();
+              final bId = kCustomerDirectory[id]?['branchId'] ??
+                  (a['branch_id'] ?? '1').toString();
+              if (!cityBranchIds.contains(bId)) return false;
+              final name =
+                  (kCustomerDirectory[id]?['name'] ?? '').toLowerCase();
+              return id.toLowerCase().contains(q) || name.contains(q);
+            })
+            .map((a) => Map<dynamic, dynamic>.from(a as Map))
+            .toList();
+
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF091E3A),
+        foregroundColor: Colors.white,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('${widget.city} Branches',
+                style:
+                    const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            Text('${widget.branches.length} Operating Branches',
+                style: const TextStyle(fontSize: 11, color: Colors.white70)),
+          ],
+        ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.ios_share_rounded),
+            tooltip: 'Export City Branches CSV',
+            onPressed: () {
+              final rows = <List<dynamic>>[
+                ['City', 'Branch Code', 'Branch Name', 'IFSC', 'Customers', 'Total Liquidity']
+              ];
+              for (final b in filteredBranches) {
+                final accs = _accountsInBranch(b.branchId);
+                double sum = 0;
+                for (final a in accs) {
+                  sum += double.tryParse((a['net_balance'] ?? 0).toString()) ?? 0;
+                }
+                rows.add([widget.city, b.branchCode, b.branchName, b.ifsc, accs.length, sum.toStringAsFixed(2)]);
+              }
+              exportCsvFile(
+                context: context,
+                fileName: 'Sahyadri_${widget.city}_Branches.csv',
+                headerBanner: 'SAHYADRI DIGITAL BANK - ${widget.city.toUpperCase()} BRANCH REPORT',
+                rows: rows,
+              );
+            },
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          TextField(
+            controller: _searchCtrl,
+            onChanged: (v) => setState(() => _searchQuery = v),
+            decoration: InputDecoration(
+              hintText: 'Search branch name, IFSC, or account number...',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: _searchQuery.isNotEmpty
+                  ? IconButton(
+                      icon: const Icon(Icons.clear),
+                      onPressed: () {
+                        _searchCtrl.clear();
+                        setState(() => _searchQuery = '');
+                      },
+                    )
+                  : null,
+              filled: true,
+              fillColor: Colors.white,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide.none,
+              ),
+            ),
+          ),
+          if (matchingCityAccounts.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Text(
+              'Matching Customers in ${widget.city} (${matchingCityAccounts.length})',
+              style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: Color(0xFF091E3A)),
+            ),
+            const SizedBox(height: 6),
+            ...matchingCityAccounts.map((acc) {
+              final id = acc['account_id'].toString();
+              final bId = kCustomerDirectory[id]?['branchId'] ??
+                  (acc['branch_id'] ?? '1').toString();
+              final branch = widget.branches.firstWhere(
+                (b) => b.branchId == bId,
+                orElse: () => widget.branches.first,
+              );
+              return Card(
+                elevation: 0,
+                color: const Color(0xFFEAF2FF),
+                margin: const EdgeInsets.only(bottom: 8),
+                child: ListTile(
+                  leading: const Icon(Icons.person, color: Color(0xFF091E3A)),
+                  title: Text(
+                      'A/C $id • ${kCustomerDirectory[id]?['name'] ?? 'Customer'}'),
+                  subtitle: Text('${branch.branchName} (${branch.branchCode})'),
+                  trailing: Text(formatINR(acc['net_balance'] ?? 0),
+                      style: const TextStyle(fontWeight: FontWeight.bold)),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          CustomerLedgerScreen(account: acc, branch: branch),
+                    ),
+                  ),
+                ),
+              );
+            }),
+          ],
+          const SizedBox(height: 14),
+          ...filteredBranches.map((branch) {
+            final branchAccs = _accountsInBranch(branch.branchId);
+            double branchLiquidity = 0;
+            for (final a in branchAccs) {
+              branchLiquidity +=
+                  double.tryParse((a['net_balance'] ?? 0).toString()) ?? 0;
+            }
+
+            return Card(
+              elevation: 0,
+              color: Colors.white,
+              margin: const EdgeInsets.only(bottom: 12),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16)),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: InkWell(
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => BranchCustomersScreen(
+                          branch: branch,
+                          customers: branchAccs,
+                        ),
+                      ),
+                    );
+                  },
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 3),
-                                decoration: BoxDecoration(
-                                  color:
-                                      const Color(0xFFFFD54F).withOpacity(0.16),
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  cardProf['tier']!,
-                                  style: const TextStyle(
-                                    color: Color(0xFFFFD54F),
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: 0.8,
-                                  ),
-                                ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFFEAF0F8),
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              '${branch.branchCode} • ${branch.ifsc}',
+                              style: const TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF091E3A),
                               ),
-                              const Icon(Icons.contactless_outlined,
-                                  color: Colors.white60, size: 22),
-                            ],
+                            ),
                           ),
+                          const Icon(Icons.arrow_forward_ios_rounded,
+                              size: 15, color: Colors.blueGrey),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        branch.branchName,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF091E3A),
+                        ),
+                      ),
+                      const Divider(height: 20),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
                           Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text(
-                                'Available Liquidity',
-                                style: TextStyle(
-                                    color: Colors.white60, fontSize: 11),
-                              ),
-                              const SizedBox(height: 2),
+                              const Text('Registered Customers',
+                                  style: TextStyle(
+                                      fontSize: 11, color: Colors.blueGrey)),
                               Text(
-                                balance,
+                                '${branchAccs.length} Account Holders',
                                 style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 27,
-                                  fontWeight: FontWeight.bold,
-                                  letterSpacing: 0.3,
-                                ),
+                                    fontSize: 13, fontWeight: FontWeight.w700),
                               ),
                             ],
                           ),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
-                              Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    maskedAc,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 12,
-                                      letterSpacing: 1.1,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    'UPI: ${cardProf['upi']}',
-                                    style: const TextStyle(
-                                        color: Colors.white54, fontSize: 10),
-                                  ),
-                                ],
-                              ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: Colors.white10,
-                                  borderRadius: BorderRadius.circular(6),
-                                ),
-                                child: Text(
-                                  'VISA ••${cardProf['cardLast4']}',
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 11,
-                                    fontWeight: FontWeight.bold,
-                                  ),
+                              const Text('Branch Deposits / Liquidity',
+                                  style: TextStyle(
+                                      fontSize: 11, color: Colors.blueGrey)),
+                              Text(
+                                formatINR(branchLiquidity),
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: Color(0xFF1B5E20),
                                 ),
                               ),
                             ],
                           ),
                         ],
                       ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+}
+
+// ==================== 4. LAYER 3: CUSTOMERS UNDER BRANCH ====================
+class BranchCustomersScreen extends StatefulWidget {
+  final BranchMeta branch;
+  final List> customers;
+
+  const BranchCustomersScreen({
+    super.key,
+    required this.branch,
+    required this.customers,
+  });
+
+  @override
+  State<BranchCustomersScreen> createState() => _BranchCustomersScreenState();
+}
+
+class _BranchCustomersScreenState extends State<BranchCustomersScreen> {
+  String _searchQuery = '';
+  final _searchCtrl = TextEditingController();
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _searchQuery.trim().toLowerCase();
+    final filteredCustomers = widget.customers.where((acc) {
+      if (q.isEmpty) return true;
+      final id = acc['account_id'].toString().toLowerCase();
+      final profile = kCustomerDirectory[acc['account_id'].toString()];
+      final name = (profile?['name'] ?? '').toLowerCase();
+      final tier = (profile?['tier'] ?? '').toLowerCase();
+      return id.contains(q) || name.contains(q) || tier.contains(q);
+    }).toList();
+
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF091E3A),
+        foregroundColor: Colors.white,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(widget.branch.branchName,
+                style:
+                    const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            Text('${widget.branch.city} • ${widget.branch.ifsc}',
+                style: const TextStyle(fontSize: 11, color: Colors.white70)),
+          ],
+        ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.ios_share_rounded),
+            tooltip: 'Export Branch Customers CSV',
+            onPressed: () {
+              final rows = <List<dynamic>>[
+                ['Account ID', 'Customer Name', 'Account Tier', 'Branch', 'City', 'Total Txns', 'Net Balance (INR)']
+              ];
+              for (final c in filteredCustomers) {
+                final id = c['account_id'].toString();
+                final prof = kCustomerDirectory[id];
+                rows.add([
+                  id,
+                  prof?['name'] ?? 'Account Holder #$id',
+                  prof?['tier'] ?? 'STANDARD',
+                  widget.branch.branchName,
+                  widget.branch.city,
+                  c['total_transactions'] ?? 0,
+                  c['net_balance'] ?? 0,
+                ]);
+              }
+              exportCsvFile(
+                context: context,
+                fileName: 'Sahyadri_${widget.branch.branchCode}_Customers.csv',
+                headerBanner:
+                    'SAHYADRI DIGITAL BANK - REGISTERED CUSTOMERS (${widget.branch.branchName})',
+                rows: rows,
+              );
+            },
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          TextField(
+            controller: _searchCtrl,
+            onChanged: (v) => setState(() => _searchQuery = v),
+            decoration: InputDecoration(
+              hintText: 'Search account holder by name or account number...',
+              prefixIcon: const Icon(Icons.person_search_outlined),
+              suffixIcon: _searchQuery.isNotEmpty
+                  ? IconButton(
+                      icon: const Icon(Icons.clear),
+                      onPressed: () {
+                        _searchCtrl.clear();
+                        setState(() => _searchQuery = '');
+                      },
+                    )
+                  : null,
+              filled: true,
+              fillColor: Colors.white,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide.none,
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          Text(
+            'Registered Account Holders (${filteredCustomers.length})',
+            style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFF091E3A),
+            ),
+          ),
+          const SizedBox(height: 8),
+          if (filteredCustomers.isEmpty)
+            const Card(
+              color: Colors.white,
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(
+                    child: Text('No registered customers match your search.')),
+              ),
+            )
+          else
+            ...filteredCustomers.map((acc) {
+              final id = acc['account_id'].toString();
+              final prof = kCustomerDirectory[id];
+              final holderName = prof?['name'] ?? 'Account Holder #$id';
+              final tier = prof?['tier'] ?? 'PRIVILEGE ACCOUNT';
+
+              return Card(
+                elevation: 0,
+                color: Colors.white,
+                margin: const EdgeInsets.only(bottom: 10),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16)),
+                child: ListTile(
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  leading: CircleAvatar(
+                    radius: 22,
+                    backgroundColor: const Color(0xFF091E3A),
+                    child: Text(
+                      holderName.substring(0, 1),
+                      style: const TextStyle(
+                        color: Color(0xFFFFD54F),
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                      ),
+                    ),
+                  ),
+                  title: Text(
+                    holderName,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15,
+                      color: Color(0xFF091E3A),
+                    ),
+                  ),
+                  subtitle: Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      'A/C: $id  •  $tier\n${acc['total_transactions'] ?? 0} Ledger Entries',
+                      style:
+                          const TextStyle(fontSize: 12, color: Colors.blueGrey),
+                    ),
+                  ),
+                  trailing: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      Text(
+                        formatINR(acc['net_balance'] ?? 0),
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14,
+                          color: Color(0xFF1B5E20),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'View Ledger →',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFF091E3A),
+                        ),
+                      ),
+                    ],
+                  ),
+                  onTap: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => CustomerLedgerScreen(
+                          account: acc,
+                          branch: widget.branch,
+                        ),
+                      ),
                     );
                   },
                 ),
+              );
+            }),
+        ],
+      ),
+    );
+  }
+}
+
+// ==================== 5. LAYER 4: FULL CUSTOMER LEDGER & EXPORTABLE e-STATEMENT ====================
+class CustomerLedgerScreen extends StatefulWidget {
+  final Map<dynamic, dynamic> account;
+  final BranchMeta branch;
+
+  const CustomerLedgerScreen({
+    super.key,
+    required this.account,
+    required this.branch,
+  });
+
+  @override
+  State<CustomerLedgerScreen> createState() => _CustomerLedgerScreenState();
+}
+
+class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
+  bool _isLoadingTxns = true;
+  String? _txnError;
+  List<dynamic> _allAccountTransactions = [];
+  String _searchQuery = '';
+  String _typeFilter = 'ALL';
+  final _searchCtrl = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchFullCustomerLedger();
+  }
+
+  Future<void> _fetchFullCustomerLedger() async {
+    setState(() {
+      _isLoadingTxns = true;
+      _txnError = null;
+    });
+
+    final accId = widget.account['account_id'].toString();
+    try {
+      final uri =
+          Uri.parse('${AppConfig.apiUrl}/transactions?account_id=$accId');
+      final res = await http.get(uri).timeout(const Duration(seconds: 60));
+      if (res.statusCode != 200) {
+        throw Exception('HTTP ${res.statusCode}');
+      }
+      final decoded = jsonDecode(res.body);
+      if (!mounted) return;
+      setState(() {
+        _allAccountTransactions = decoded is List ? decoded : [];
+        _isLoadingTxns = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _txnError = e.toString();
+        _isLoadingTxns = false;
+      });
+    }
+  }
+
+  Future<void> _exportEStatement(List<dynamic> txnsToExport) async {
+    final accId = widget.account['account_id'].toString();
+    final prof = kCustomerDirectory[accId];
+    final holderName = prof?['name'] ?? 'Account Holder #$accId';
+    final nowStr = DateTime.now().toIso8601String().substring(0, 19);
+
+    final banner = '''
+SAHYADRI DIGITAL BANK - OFFICIAL ELECTRONIC ACCOUNT STATEMENT (e-STATEMENT)
+Account Holder: $holderName | Account Number: $accId | Tier: ${prof?['tier'] ?? 'PRIVILEGE'}
+Home Branch: ${widget.branch.branchName} (${widget.branch.city}) | IFSC: ${widget.branch.ifsc}
+Available Balance: ${formatINR(widget.account['net_balance'] ?? 0)} | Total Credits: ${formatINR(widget.account['total_credits'] ?? 0)} | Total Debits: ${formatINR(widget.account['total_debits'] ?? 0)}
+Generated On: $nowStr | Total Transactions Exported: ${txnsToExport.length}
+''';
+
+    final rows = <List<dynamic>>[
+      [
+        'Transaction ID',
+        'Value Date',
+        'Transaction Type',
+        'Dr / Cr',
+        'Amount (INR)',
+        'Branch ID',
+        'Source Lineage'
+      ]
+    ];
+
+    for (final t in txnsToExport) {
+      final rawType = (t['transaction_type'] ?? t['txn_type'] ?? '')
+          .toString()
+          .toUpperCase();
+      final isCredit =
+          rawType == 'DEPOSIT' || rawType == 'CR' || rawType == 'CREDIT';
+      rows.add([
+        t['transaction_id'] ?? '',
+        t['transaction_date'] ?? t['txn_date'] ?? '',
+        rawType,
+        isCredit ? 'CREDIT' : 'DEBIT',
+        t['amount'] ?? 0,
+        t['branch_id'] ?? widget.branch.branchId,
+        t['source_file'] ?? 'Core Ledger',
+      ]);
+    }
+
+    await exportCsvFile(
+      context: context,
+      fileName: 'Sahyadri_eStatement_AC_${accId}.csv',
+      headerBanner: banner,
+      rows: rows,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final accId = widget.account['account_id'].toString();
+    final prof = kCustomerDirectory[accId];
+    final holderName = prof?['name'] ?? 'Account Holder #$accId';
+    final q = _searchQuery.trim().toLowerCase();
+
+    final filteredTxns = _allAccountTransactions.where((t) {
+      final rawType = (t['transaction_type'] ?? t['txn_type'] ?? '')
+          .toString()
+          .toUpperCase();
+      if (_typeFilter != 'ALL' && rawType != _typeFilter) return false;
+      if (q.isEmpty) return true;
+      final txnId = (t['transaction_id'] ?? '').toString().toLowerCase();
+      final date =
+          (t['transaction_date'] ?? t['txn_date'] ?? '').toString().toLowerCase();
+      final amt = (t['amount'] ?? '').toString().toLowerCase();
+      return txnId.contains(q) ||
+          date.contains(q) ||
+          amt.contains(q) ||
+          rawType.toLowerCase().contains(q);
+    }).toList();
+
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF091E3A),
+        foregroundColor: Colors.white,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(holderName,
+                style:
+                    const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            Text('A/C $accId • ${widget.branch.city} (${widget.branch.branchCode})',
+                style: const TextStyle(fontSize: 11, color: Colors.white70)),
+          ],
+        ),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.download_rounded),
+            tooltip: 'Download e-Statement',
+            onPressed: () => _exportEStatement(filteredTxns),
+          ),
+        ],
+      ),
+      body: RefreshIndicator(
+        onRefresh: _fetchFullCustomerLedger,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.only(bottom: 28),
+          children: [
+            // Customer Account Summary Banner
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: const BoxDecoration(
+                color: Color(0xFF091E3A),
+                borderRadius: BorderRadius.only(
+                  bottomLeft: Radius.circular(24),
+                  bottomRight: Radius.circular(24),
+                ),
               ),
-            ],
-          ),
-        ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'IFSC: ${widget.branch.ifsc}',
+                        style: const TextStyle(
+                            color: Color(0xFFFFD54F),
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600),
+                      ),
+                      Text(
+                        prof?['phone'] ?? '',
+                        style: const TextStyle(
+                            color: Colors.white70, fontSize: 12),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  const Text('Current Ledger Balance',
+                      style: TextStyle(color: Colors.white60, fontSize: 12)),
+                  Text(
+                    formatINR(widget.account['net_balance'] ?? 0),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 28,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: Colors.white10,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('Total Deposits',
+                                  style: TextStyle(
+                                      color: Colors.white60, fontSize: 11)),
+                              Text(
+                                formatINR(widget.account['total_credits'] ?? 0),
+                                style: const TextStyle(
+                                  color: Colors.tealAccent,
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: Colors.white10,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('Total Outflows',
+                                  style: TextStyle(
+                                      color: Colors.white60, fontSize: 11)),
+                              Text(
+                                formatINR(widget.account['total_debits'] ?? 0),
+                                style: const TextStyle(
+                                  color: Color(0xFFFF8A80),
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFFFFD54F),
+                        foregroundColor: const Color(0xFF091E3A),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      onPressed: _isLoadingTxns
+                          ? null
+                          : () => _exportEStatement(filteredTxns),
+                      icon: const Icon(Icons.file_download_outlined),
+                      label: Text(
+                        'Export Official e-Statement (${filteredTxns.length} Txns)',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
 
-        // Quick Banking Action Pills
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-          child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(18),
+            // Search Within Customer Transactions
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: TextField(
+                controller: _searchCtrl,
+                onChanged: (v) => setState(() => _searchQuery = v),
+                decoration: InputDecoration(
+                  hintText: 'Search by Txn ID, date, amount, or type...',
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: _searchQuery.isNotEmpty
+                      ? IconButton(
+                          icon: const Icon(Icons.clear),
+                          onPressed: () {
+                            _searchCtrl.clear();
+                            setState(() => _searchQuery = '');
+                          },
+                        )
+                      : null,
+                  filled: true,
+                  fillColor: Colors.white,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+              ),
             ),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                _quickAction(Icons.send_rounded, 'NEFT/IMPS'),
-                _quickAction(Icons.qr_code_scanner_rounded, 'UPI Pay'),
-                _quickAction(Icons.description_outlined, 'e-Statement'),
-                _quickAction(Icons.pie_chart_outline_rounded, 'Analytics'),
-              ],
-            ),
-          ),
-        ),
 
-        // Cashflow Inflow vs Outflow Ratio Card
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-          child: Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(18),
+            // Transaction Type Filter Chips
+            SizedBox(
+              height: 40,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                children: ['ALL', 'DEPOSIT', 'UPI', 'TRANSFER', 'WITHDRAWAL']
+                    .map((filter) {
+                  final selected = _typeFilter == filter;
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: Text(
+                        filter == 'ALL' ? 'All' : filter,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: selected
+                              ? Colors.white
+                              : const Color(0xFF091E3A),
+                        ),
+                      ),
+                      selected: selected,
+                      selectedColor: const Color(0xFF091E3A),
+                      backgroundColor: Colors.white,
+                      onSelected: (_) => setState(() => _typeFilter = filter),
+                    ),
+                  );
+                }).toList(),
+              ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'Cashflow Summary',
-                      style: TextStyle(
+
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text(
+                    'Complete Ledger Activity',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFF091E3A),
+                    ),
+                  ),
+                  Text(
+                    'Showing ${filteredTxns.length} of ${_allAccountTransactions.length}',
+                    style:
+                        const TextStyle(fontSize: 12, color: Colors.blueGrey),
+                  ),
+                ],
+              ),
+            ),
+
+            if (_isLoadingTxns)
+              const Padding(
+                padding: EdgeInsets.all(32),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_txnError != null)
+              Padding(
+                padding: const EdgeInsets.all(24),
+                child: Center(child: Text('Error loading ledger: $_txnError')),
+              )
+            else if (filteredTxns.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(child: Text('No ledger transactions found.')),
+              )
+            else
+              ...filteredTxns.map((txn) {
+                final rawType = (txn['transaction_type'] ?? txn['txn_type'] ?? '')
+                    .toString()
+                    .toUpperCase();
+                final isCredit = rawType == 'DEPOSIT' ||
+                    rawType == 'CR' ||
+                    rawType == 'CREDIT';
+                final date = (txn['transaction_date'] ?? txn['txn_date'] ?? '')
+                    .toString();
+                final txnId = (txn['transaction_id'] ?? '').toString();
+                final srcFile = (txn['source_file'] ?? 'Core').toString();
+
+                return Container(
+                  margin:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: ListTile(
+                    leading: CircleAvatar(
+                      backgroundColor: isCredit
+                          ? const Color(0xFFE8F5E9)
+                          : const Color(0xFFFFEBEE),
+                      child: Icon(
+                        isCredit
+                            ? Icons.south_west_rounded
+                            : Icons.north_east_rounded,
+                        color: isCredit
+                            ? const Color(0xFF2E7D32)
+                            : const Color(0xFFC62828),
+                        size: 18,
+                      ),
+                    ),
+                    title: Text(
+                      '$rawType  •  $txnId',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
                         fontSize: 13,
-                        fontWeight: FontWeight.w700,
                         color: Color(0xFF091E3A),
                       ),
                     ),
-                    Text(
-                      '${selectedAccount['total_transactions'] ?? 0} settled txns',
+                    subtitle: Text(
+                      '$date  •  Source: $srcFile',
                       style:
                           const TextStyle(fontSize: 11, color: Colors.blueGrey),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: SizedBox(
-                    height: 8,
-                    child: Row(
-                      children: [
-                        Expanded(
-                          flex: (creditRatio * 100).round(),
-                          child: Container(color: const Color(0xFF2E7D32)),
-                        ),
-                        Expanded(
-                          flex: ((1 - creditRatio) * 100).round(),
-                          child: Container(color: const Color(0xFFD32F2F)),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    _cashflowLeg(
-                      'Deposits (Inflow)',
-                      _formatINR(credits),
-                      const Color(0xFF2E7D32),
-                    ),
-                    _cashflowLeg(
-                      'Outflows (Debit)',
-                      _formatINR(debits),
-                      const Color(0xFFD32F2F),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-
-        // Filterable Transaction Feed Header
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'Ledger Activity • A/C $selectedId',
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF091E3A),
-                ),
-              ),
-              Text(
-                '${accountTxns.length} items',
-                style: const TextStyle(fontSize: 12, color: Colors.blueGrey),
-              ),
-            ],
-          ),
-        ),
-
-        // Transaction Type Filter Chips (Matches Rule R5 Domain)
-        SizedBox(
-          height: 40,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            children: ['ALL', 'DEPOSIT', 'UPI', 'TRANSFER', 'WITHDRAWAL']
-                .map((filter) {
-              final selected = _selectedTxnFilter == filter;
-              return Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: ChoiceChip(
-                  label: Text(
-                    filter == 'ALL' ? 'All' : filter,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: selected ? Colors.white : const Color(0xFF091E3A),
-                    ),
-                  ),
-                  selected: selected,
-                  selectedColor: const Color(0xFF091E3A),
-                  backgroundColor: Colors.white,
-                  onSelected: (_) =>
-                      setState(() => _selectedTxnFilter = filter),
-                ),
-              );
-            }).toList(),
-          ),
-        ),
-        const SizedBox(height: 8),
-
-        if (accountTxns.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(24),
-            child: Center(
-              child: Text(
-                'No transactions match this filter.',
-                style: TextStyle(color: Colors.blueGrey),
-              ),
-            ),
-          )
-        else
-          ...accountTxns.take(30).map((txn) {
-            final rawType = (txn['transaction_type'] ?? txn['txn_type'] ?? '')
-                .toString()
-                .toUpperCase();
-            final isCredit =
-                rawType == 'DEPOSIT' || rawType == 'CR' || rawType == 'CREDIT';
-            final amount = _formatINR(txn['amount'] ?? 0);
-            final branchId = (txn['branch_id'] ?? '').toString();
-            final branchLabel =
-                _branchNames[branchId] ?? 'Branch #$branchId';
-            final date =
-                (txn['transaction_date'] ?? txn['txn_date'] ?? '').toString();
-            final txnId = (txn['transaction_id'] ?? '').toString();
-
-            return Container(
-              margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: ListTile(
-                onTap: () => _showTransactionReceipt(txn, branchLabel, isCredit),
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-                leading: CircleAvatar(
-                  radius: 20,
-                  backgroundColor: isCredit
-                      ? const Color(0xFFE8F5E9)
-                      : const Color(0xFFFFEBEE),
-                  child: Icon(
-                    _iconForTxnType(rawType),
-                    color: isCredit
-                        ? const Color(0xFF2E7D32)
-                        : const Color(0xFFC62828),
-                    size: 19,
-                  ),
-                ),
-                title: Text(
-                  _labelForTxnType(rawType),
-                  style: const TextStyle(
-                    fontWeight: FontWeight.w600,
-                    fontSize: 14,
-                    color: Color(0xFF1A1C1E),
-                  ),
-                ),
-                subtitle: Padding(
-                  padding: const EdgeInsets.only(top: 3),
-                  child: Text(
-                    '$date  •  $branchLabel',
-                    style:
-                        const TextStyle(fontSize: 11, color: Colors.blueGrey),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                trailing: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      '${isCredit ? '+' : '-'} $amount',
+                    trailing: Text(
+                      '${isCredit ? '+' : '-'} ${formatINR(txn['amount'] ?? 0)}',
                       style: TextStyle(
                         fontWeight: FontWeight.w700,
                         fontSize: 14,
@@ -960,717 +2095,12 @@ class _BankHomeScreenState extends State<BankHomeScreen> {
                             : const Color(0xFFB71C1C),
                       ),
                     ),
-                    if (txnId.isNotEmpty)
-                      Text(
-                        txnId,
-                        style: const TextStyle(
-                            fontSize: 10, color: Colors.blueGrey),
-                      ),
-                  ],
-                ),
-              ),
-            );
-          }),
-      ],
-    );
-  }
-
-  IconData _iconForTxnType(String type) {
-    switch (type) {
-      case 'DEPOSIT':
-      case 'CR':
-      case 'CREDIT':
-        return Icons.south_west_rounded;
-      case 'UPI':
-        return Icons.qr_code_2_rounded;
-      case 'TRANSFER':
-        return Icons.swap_horiz_rounded;
-      default:
-        return Icons.north_east_rounded;
-    }
-  }
-
-  String _labelForTxnType(String type) {
-    switch (type) {
-      case 'DEPOSIT':
-        return 'Direct Deposit / Credit';
-      case 'UPI':
-        return 'UPI Instant Payment';
-      case 'TRANSFER':
-        return 'NEFT / RTGS Fund Transfer';
-      case 'WITHDRAWAL':
-        return 'ATM / Branch Cash Withdrawal';
-      default:
-        return type.isEmpty ? 'Core Ledger Entry' : type;
-    }
-  }
-
-  void _showTransactionReceipt(
-      Map<dynamic, dynamic> txn, String branchLabel, bool isCredit) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (_) => Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.grey.shade300,
-                borderRadius: BorderRadius.circular(4),
-              ),
-            ),
-            const SizedBox(height: 16),
-            CircleAvatar(
-              radius: 26,
-              backgroundColor: isCredit
-                  ? const Color(0xFFE8F5E9)
-                  : const Color(0xFFFFEBEE),
-              child: Icon(
-                isCredit ? Icons.check_circle : Icons.receipt_long,
-                color: isCredit
-                    ? const Color(0xFF2E7D32)
-                    : const Color(0xFFC62828),
-                size: 28,
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              _formatINR(txn['amount'] ?? 0),
-              style: const TextStyle(
-                fontSize: 26,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFF091E3A),
-              ),
-            ),
-            Text(
-              'SETTLED • ${txn['transaction_type'] ?? 'LEDGER'}',
-              style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: Colors.teal,
-              ),
-            ),
-            const Divider(height: 28),
-            _receiptRow('Transaction ID', '${txn['transaction_id'] ?? 'N/A'}'),
-            _receiptRow('Account Number', 'A/C ${txn['account_id'] ?? ''}'),
-            _receiptRow('Value Date', '${txn['transaction_date'] ?? ''}'),
-            _receiptRow('Originating Branch', branchLabel),
-            _receiptRow('Ingestion Source', '${txn['source_file'] ?? 'Core'}'),
-            const SizedBox(height: 16),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _receiptRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label,
-              style: const TextStyle(fontSize: 13, color: Colors.blueGrey)),
-          Text(value,
-              style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF091E3A))),
-        ],
-      ),
-    );
-  }
-
-  Widget _quickAction(IconData icon, String label) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: () {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('$label synced with Aiven PROD Ledger'),
-            duration: const Duration(seconds: 1),
-          ),
-        );
-      },
-      child: Column(
-        children: [
-          CircleAvatar(
-            radius: 21,
-            backgroundColor: const Color(0xFFEAF0F8),
-            child: Icon(icon, color: const Color(0xFF091E3A), size: 20),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            label,
-            style: const TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFF091E3A),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _cashflowLeg(String label, String amount, Color dotColor) {
-    return Row(
-      children: [
-        Container(
-          width: 10,
-          height: 10,
-          decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
-        ),
-        const SizedBox(width: 8),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label,
-                style: const TextStyle(fontSize: 11, color: Colors.blueGrey)),
-            Text(
-              amount,
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: Color(0xFF091E3A),
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  // ==================== 4-TAB GOVERNANCE & OPS CONSOLE ====================
-  Widget _buildDeveloperView() {
-    if (_isLoading) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (_errorMessage != null) {
-      return _buildScrollableMessage(
-        'API Error (${AppConfig.apiUrl}):\n\n$_errorMessage',
-        isError: true,
-      );
-    }
-
-    // TAB 0: HISTORICAL WAREHOUSE & ACCOUNT LEDGER
-    if (_devTabIndex == 0) {
-      double totalLiquidity = 0;
-      for (final a in _accounts) {
-        totalLiquidity +=
-            double.tryParse((a['net_balance'] ?? 0).toString()) ?? 0;
-      }
-      final histCount = _historyStats['total_records'] ?? _transactions.length;
-      final lastSync = (_historyStats['last_warehouse_sync'] ?? 'Live')
-          .toString()
-          .replaceAll('T', ' ');
-
-      return ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(14),
-        children: [
-          _kpiBanner(
-            title: 'Warehouse Liquidity (${_accounts.length} Accounts)',
-            primaryValue: _formatINR(totalLiquidity),
-            subtitle: '$histCount Upserted Rows in transactions_hist • $lastSync',
-            icon: Icons.storage_rounded,
-          ),
-          const SizedBox(height: 12),
-          ..._accounts.map((acc) {
-            final id = acc['account_id'].toString();
-            final holder = _customerProfiles[id]?['name'] ?? 'Account #$id';
-            return Card(
-              elevation: 0,
-              color: Colors.white,
-              margin: const EdgeInsets.only(bottom: 10),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14)),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'A/C $id  •  $holder',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 14,
-                            color: Color(0xFF091E3A),
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFFEAF0F8),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            '${acc['total_transactions']} txns',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFF091E3A),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const Divider(height: 18),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        _metricCol('Net Balance',
-                            _formatINR(acc['net_balance'] ?? 0), Colors.black87),
-                        _metricCol(
-                            'Deposits',
-                            _formatINR(acc['total_credits'] ?? 0),
-                            const Color(0xFF1B5E20)),
-                        _metricCol(
-                            'Outflows',
-                            _formatINR(acc['total_debits'] ?? 0),
-                            const Color(0xFFB71C1C)),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }),
-        ],
-      );
-    }
-
-    // TAB 1: BRANCH CLEARING
-    if (_devTabIndex == 1) {
-      if (_branches.isEmpty) {
-        return _buildScrollableMessage('No branch daily summaries found.');
-      }
-      double totalBranchVol = 0;
-      for (final b in _branches) {
-        totalBranchVol +=
-            double.tryParse((b['total_volume'] ?? 0).toString()) ?? 0;
-      }
-
-      return ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(14),
-        children: [
-          _kpiBanner(
-            title: 'Regional Branch Clearing Volume',
-            primaryValue: _formatINR(totalBranchVol),
-            subtitle: 'Across ${_branches.length} Daily Branch Batches',
-            icon: Icons.hub_rounded,
-          ),
-          const SizedBox(height: 12),
-          ..._branches.map((b) {
-            final bId = (b['branch_id'] ?? '').toString();
-            final bName = _branchNames[bId] ?? 'Regional Branch #$bId';
-            return Card(
-              elevation: 0,
-              color: Colors.white,
-              margin: const EdgeInsets.only(bottom: 10),
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14)),
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'BR-$bId  •  $bName',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 14,
-                              color: Color(0xFF091E3A),
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        Text(
-                          '${b['transaction_date'] ?? ''}',
-                          style: const TextStyle(
-                              fontSize: 11, color: Colors.blueGrey),
-                        ),
-                      ],
-                    ),
-                    const Divider(height: 18),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        _metricCol(
-                            'Gross Volume',
-                            _formatINR(b['total_volume'] ?? 0),
-                            const Color(0xFF091E3A)),
-                        _metricCol(
-                            'Deposits',
-                            _formatINR(b['total_credit'] ?? 0),
-                            const Color(0xFF1B5E20)),
-                        _metricCol('Txns', '${b['transaction_count'] ?? 0}',
-                            Colors.black87),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }),
-        ],
-      );
-    }
-
-    // TAB 2: DATA QUALITY (R0-R6) & COMPLIANCE ALERTS (A1-A2)
-    if (_devTabIndex == 2) {
-      final passedRules = _dqResults
-          .where((r) =>
-              (r['status'] ?? '').toString().toUpperCase() == 'PASS' ||
-              (r['offending_rows'] ?? 0) == 0)
-          .length;
-
-      return ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(14),
-        children: [
-          _kpiBanner(
-            title: 'Data Governance & AML Engine',
-            primaryValue: '$passedRules/${_dqResults.length} DQ Rules Passed',
-            subtitle: '${_alerts.length} Compliance Alerts Flagged (A1 / A2)',
-            icon: Icons.gpp_good_rounded,
-          ),
-          const SizedBox(height: 12),
-          SegmentedButton<int>(
-            segments: [
-              ButtonSegment(
-                value: 0,
-                icon: const Icon(Icons.rule_folder_outlined, size: 18),
-                label: Text('DQ Rules (${_dqResults.length})'),
-              ),
-              ButtonSegment(
-                value: 1,
-                icon: const Icon(Icons.notifications_active_outlined, size: 18),
-                label: Text('AML Alerts (${_alerts.length})'),
-              ),
-            ],
-            selected: {_governanceSegment},
-            onSelectionChanged: (sel) =>
-                setState(() => _governanceSegment = sel.first),
-          ),
-          const SizedBox(height: 12),
-          if (_governanceSegment == 0) ...[
-            if (_dqResults.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(24),
-                child: Center(child: Text('No DQ rule runs recorded yet.')),
-              )
-            else
-              ..._dqResults.map((dq) {
-                final ruleId = (dq['rule_id'] ?? '').toString();
-                final severity =
-                    (dq['severity'] ?? 'ERROR').toString().toUpperCase();
-                final status =
-                    (dq['status'] ?? 'PASS').toString().toUpperCase();
-                final offending = dq['offending_rows'] ?? 0;
-                final isPass = status == 'PASS' && offending == 0;
-
-                return Card(
-                  elevation: 0,
-                  color: Colors.white,
-                  margin: const EdgeInsets.only(bottom: 8),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14)),
-                  child: ListTile(
-                    leading: CircleAvatar(
-                      backgroundColor: isPass
-                          ? const Color(0xFFE8F5E9)
-                          : const Color(0xFFFFEBEE),
-                      child: Text(
-                        ruleId,
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12,
-                          color: isPass
-                              ? const Color(0xFF1B5E20)
-                              : const Color(0xFFB71C1C),
-                        ),
-                      ),
-                    ),
-                    title: Text(
-                      (dq['description'] ?? '').toString(),
-                      style: const TextStyle(
-                          fontSize: 13, fontWeight: FontWeight.w600),
-                    ),
-                    subtitle: Text(
-                      'Severity: $severity  •  Offending Rows: $offending',
-                      style:
-                          const TextStyle(fontSize: 11, color: Colors.blueGrey),
-                    ),
-                    trailing: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: isPass
-                            ? const Color(0xFFE8F5E9)
-                            : const Color(0xFFFFEBEE),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        status,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: isPass
-                              ? const Color(0xFF1B5E20)
-                              : const Color(0xFFB71C1C),
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              }),
-          ] else ...[
-            if (_alerts.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(24),
-                child: Center(child: Text('No AML / velocity alerts triggered.')),
-              )
-            else
-              ..._alerts.map((al) {
-                final ruleId = (al['rule_id'] ?? 'A1').toString();
-                final isHighValue = ruleId == 'A1';
-                return Card(
-                  elevation: 0,
-                  color: Colors.white,
-                  margin: const EdgeInsets.only(bottom: 8),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14)),
-                  child: ListTile(
-                    leading: CircleAvatar(
-                      backgroundColor: isHighValue
-                          ? const Color(0xFFFFEBEE)
-                          : const Color(0xFFFFF3E0),
-                      child: Icon(
-                        isHighValue
-                            ? Icons.warning_amber_rounded
-                            : Icons.speed_rounded,
-                        color: isHighValue
-                            ? const Color(0xFFC62828)
-                            : const Color(0xFFEF6C00),
-                        size: 20,
-                      ),
-                    ),
-                    title: Text(
-                      '[$ruleId] A/C ${al['account_id']} • ${al['detail']}',
-                      style: const TextStyle(
-                          fontSize: 13, fontWeight: FontWeight.w600),
-                    ),
-                    subtitle: Text(
-                      'Alert Date: ${al['alert_date']}  •  Status: ${al['status']}',
-                      style:
-                          const TextStyle(fontSize: 11, color: Colors.blueGrey),
-                    ),
                   ),
                 );
               }),
           ],
-        ],
-      );
-    }
-
-    // TAB 3: MULTI-FORMAT ETL AUDIT
-    if (_auditLogs.isEmpty) {
-      return _buildScrollableMessage('No ETL audit logs found.');
-    }
-    int totalRowsLoaded = 0;
-    int successCount = 0;
-    for (final log in _auditLogs) {
-      totalRowsLoaded +=
-          int.tryParse((log['rows_loaded'] ?? 0).toString()) ?? 0;
-      if ((log['status'] ?? '').toString().toUpperCase() == 'SUCCESS') {
-        successCount++;
-      }
-    }
-
-    return ListView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.all(14),
-      children: [
-        _kpiBanner(
-          title: 'Multi-Format Ingestion Pipeline',
-          primaryValue: '$totalRowsLoaded Rows Ingested',
-          subtitle: '$successCount / ${_auditLogs.length} Staging Loads Verified',
-          icon: Icons.fact_check_rounded,
         ),
-        const SizedBox(height: 12),
-        ..._auditLogs.map((log) {
-          final status = (log['status'] ?? 'UNKNOWN').toString().toUpperCase();
-          final isSuccess = status == 'SUCCESS';
-          final fileName = (log['source_file'] ?? 'Batch File').toString();
-          final targetTable = (log['target_table'] ?? '').toString();
-          final rowsRead = log['rows_read'] ?? 0;
-          final rowsLoaded = log['rows_loaded'] ?? 0;
-          final runTs = (log['run_ts'] ?? '').toString().replaceAll('T', ' ');
-
-          return Card(
-            elevation: 0,
-            color: Colors.white,
-            margin: const EdgeInsets.only(bottom: 10),
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        isSuccess ? Icons.check_circle : Icons.error,
-                        color: isSuccess
-                            ? const Color(0xFF2E7D32)
-                            : const Color(0xFFC62828),
-                        size: 20,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          fileName,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 14,
-                            color: Color(0xFF091E3A),
-                          ),
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 8, vertical: 3),
-                        decoration: BoxDecoration(
-                          color: isSuccess
-                              ? const Color(0xFFE8F5E9)
-                              : const Color(0xFFFFEBEE),
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Text(
-                          status,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                            color: isSuccess
-                                ? const Color(0xFF1B5E20)
-                                : const Color(0xFFB71C1C),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      _metricCol('Target Table', targetTable, Colors.black87),
-                      _metricCol('Read / Loaded', '$rowsRead / $rowsLoaded',
-                          const Color(0xFF091E3A)),
-                      _metricCol('Audit ID', '#${log['audit_id'] ?? '-'}',
-                          Colors.blueGrey),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Executed: $runTs  •  ${log['message'] ?? 'Verified'}',
-                    style:
-                        const TextStyle(fontSize: 11, color: Colors.blueGrey),
-                  ),
-                ],
-              ),
-            ),
-          );
-        }),
-      ],
-    );
-  }
-
-  Widget _kpiBanner({
-    required String title,
-    required String primaryValue,
-    required String subtitle,
-    required IconData icon,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: [Color(0xFF091E3A), Color(0xFF163A63)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        borderRadius: BorderRadius.circular(18),
       ),
-      child: Row(
-        children: [
-          CircleAvatar(
-            radius: 24,
-            backgroundColor: Colors.white.withOpacity(0.14),
-            child: Icon(icon, color: const Color(0xFFFFD54F), size: 24),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title,
-                    style:
-                        const TextStyle(color: Colors.white70, fontSize: 12)),
-                const SizedBox(height: 3),
-                Text(
-                  primaryValue,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 21,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(subtitle,
-                    style: const TextStyle(
-                        color: Colors.tealAccent, fontSize: 11)),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _metricCol(String label, String value, Color valueColor) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(label,
-            style: const TextStyle(fontSize: 11, color: Colors.blueGrey)),
-        const SizedBox(height: 2),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w700,
-            color: valueColor,
-          ),
-        ),
-      ],
     );
   }
 }

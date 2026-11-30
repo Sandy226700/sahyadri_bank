@@ -1,9 +1,10 @@
 import os
-from fastapi import FastAPI, HTTPException
+from typing import Optional
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from db import connect
 
-app = FastAPI(title="Sahyadri Digital Bank API", version="2.0.0")
+app = FastAPI(title="Sahyadri Digital Bank API", version="2.1.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -14,11 +15,11 @@ app.add_middleware(
 )
 
 
-def fetch_all(query: str):
+def fetch_all(query: str, params: tuple = ()):
     conn = connect()
     try:
         with conn.cursor() as cur:
-            cur.execute(query)
+            cur.execute(query, params)
             columns = [desc[0] for desc in cur.description] if cur.description else []
             rows = cur.fetchall()
             return [dict(zip(columns, row)) for row in rows]
@@ -50,21 +51,53 @@ def health_check():
 
 @app.get("/accounts")
 def get_accounts():
-    rows = fetch_all("SELECT * FROM v_account_summary")
+    # Join primary branch_id from transactions_hist so each customer maps cleanly to a branch & city
+    query = """
+        SELECT
+            a.*,
+            COALESCE(b.primary_branch_id, ((a.account_id - 1) % 7) + 1) AS branch_id
+        FROM v_account_summary a
+        LEFT JOIN (
+            SELECT account_id, MIN(branch_id) AS primary_branch_id
+            FROM transactions_hist
+            GROUP BY account_id
+        ) b ON a.account_id = b.account_id
+    """
+    try:
+        rows = fetch_all(query)
+    except Exception:
+        rows = fetch_all("SELECT * FROM v_account_summary")
     return sort_by_first_available(rows, ["account_id"], reverse=False)
 
 
 @app.get("/transactions")
-def get_transactions():
+def get_transactions(account_id: Optional[int] = Query(default=None)):
+    if account_id is not None:
+        try:
+            rows = fetch_all(
+                """
+                SELECT * FROM transactions_hist
+                WHERE account_id = %s
+                ORDER BY transaction_date DESC, last_updated_ts DESC
+                """,
+                (account_id,),
+            )
+            return rows
+        except Exception:
+            return fetch_all(
+                "SELECT * FROM v_all_transactions WHERE account_id = %s",
+                (account_id,),
+            )
+
     try:
         rows = fetch_all(
-            "SELECT * FROM transactions_hist ORDER BY transaction_date DESC, last_updated_ts DESC LIMIT 200"
+            "SELECT * FROM transactions_hist ORDER BY transaction_date DESC, last_updated_ts DESC LIMIT 500"
         )
     except Exception:
-        rows = fetch_all("SELECT * FROM v_all_transactions LIMIT 200")
+        rows = fetch_all("SELECT * FROM v_all_transactions LIMIT 500")
     return sort_by_first_available(
         rows, ["transaction_date", "txn_date", "transaction_id"], reverse=True
-    )[:120]
+    )
 
 
 @app.get("/branches")
@@ -87,19 +120,17 @@ def get_audit():
 
 @app.get("/dq")
 def get_dq_results():
-    rows = fetch_all("SELECT * FROM dq_results ORDER BY result_id DESC LIMIT 50")
-    return rows
+    return fetch_all("SELECT * FROM dq_results ORDER BY result_id DESC LIMIT 50")
 
 
 @app.get("/alerts")
 def get_alerts():
-    rows = fetch_all("SELECT * FROM alerts ORDER BY alert_id DESC LIMIT 100")
-    return rows
+    return fetch_all("SELECT * FROM alerts ORDER BY alert_id DESC LIMIT 100")
 
 
 @app.get("/history")
 def get_history_summary():
-    rows = fetch_all(
+    return fetch_all(
         """
         SELECT
             COUNT(*) AS total_records,
@@ -112,4 +143,3 @@ def get_history_summary():
         FROM transactions_hist
         """
     )
-    return rows
