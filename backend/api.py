@@ -4,7 +4,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from db import connect
 
-app = FastAPI(title="Sahyadri Digital Bank API", version="2.1.0")
+app = FastAPI(title="Sahyadri Digital Bank API", version="2.2.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -51,7 +51,6 @@ def health_check():
 
 @app.get("/accounts")
 def get_accounts():
-    # Join primary branch_id from transactions_hist so each customer maps cleanly to a branch & city
     query = """
         SELECT
             a.*,
@@ -74,7 +73,7 @@ def get_accounts():
 def get_transactions(account_id: Optional[int] = Query(default=None)):
     if account_id is not None:
         try:
-            rows = fetch_all(
+            return fetch_all(
                 """
                 SELECT * FROM transactions_hist
                 WHERE account_id = %s
@@ -82,7 +81,6 @@ def get_transactions(account_id: Optional[int] = Query(default=None)):
                 """,
                 (account_id,),
             )
-            return rows
         except Exception:
             return fetch_all(
                 "SELECT * FROM v_all_transactions WHERE account_id = %s",
@@ -107,6 +105,32 @@ def get_branches():
     return sort_by_first_available(
         rows, ["transaction_date", "txn_date", "branch_id"], reverse=True
     )
+
+
+@app.get("/executions")
+@app.get("/pipeline-logs")
+def get_pipeline_executions():
+    try:
+        return fetch_all(
+            """
+            SELECT
+                execution_id,
+                start_time,
+                end_time,
+                TIMESTAMPDIFF(SECOND, start_time, COALESCE(end_time, NOW())) AS duration_sec,
+                total_records,
+                success_records,
+                failed_records,
+                execution_status,
+                triggered_by,
+                error_summary
+            FROM pipeline_execution_logs
+            ORDER BY start_time DESC
+            LIMIT 50
+            """
+        )
+    except Exception:
+        return []
 
 
 @app.get("/audit")
