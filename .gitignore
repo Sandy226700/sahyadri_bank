@@ -17,3 +17,19 @@ build/
 .dart_tool/
 pubspec.*
 *.dart
+
+# Ignore Flutter build & platform folders
+.dart_tool/
+.flutter-plugins-dependencies
+lib/
+android/
+ios/
+linux/
+macos/
+web/
+windows/
+assets/
+build/
+pubspec.*
+analysis_options.yaml
+*.dart
