@@ -14,11 +14,11 @@ class AppConfig {
   // Override at build time with: --dart-define=DEV_USER=admin --dart-define=DEV_PASS=yourpass
   static const String devUsername = String.fromEnvironment(
     'DEV_USER',
-    defaultValue: 'sandy226700',
+    defaultValue: 'defaultuser',
   );
 
   static const String devPassword = String.fromEnvironment(
     'DEV_PASS',
-    defaultValue: 'ops@2026',
+    defaultValue: 'defaultpassword',
   );
 }
