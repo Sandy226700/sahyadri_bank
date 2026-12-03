@@ -9,3 +9,11 @@ __pycache__/
 reports/
 build/
 .dart_tool/
+# Exclude Flutter mobile client from backend repo
+lib/
+android/
+ios/
+build/
+.dart_tool/
+pubspec.*
+*.dart
